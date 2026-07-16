@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Geometry Dash Browser</title>
+    <style>
+        * { margin: 0; padding: 0; user-select: none; -webkit-touch-callout: none; }
+        body { background: #1a1a1a; overflow: hidden; touch-action: none; font-family: Arial, sans-serif; }
+        canvas { display: block; background: #001f3f; margin: 0 auto; }
+        #ui { position: absolute; top: 20px; left: 0; right: 0; text-align: center; color: #fff; font-size: 28px; font-weight: bold; pointer-events: none; text-shadow: 2px 2px 0 #000; }
+    </style>
+</head>
+<body>
+    <div id="ui">ПРОЦЕНТЫ: <span id="percent">0</span>%</div>
+    <canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// Размеры экрана (горизонтальный ландшафт для Dash)
+function resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.min(w, 800);
+    canvas.height = Math.min(h, 450);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Физика и настройки земли
+const floorY = canvas.height - 80;
+
+// Игрок (Кубик)
+const player = {
+    x: 100,
+    y: floorY - 40,
+    size: 40,
+    vy: 0,
+    gravity: 0.9,
+    jumpStrength: -14,
+    rotation: 0,
+    isGrounded: true
+};
+
+// Препятствия (Шипы)
+let obstacles = [];
+let gameSpeed = 5;
+let score = 0;
+let gameOver = false;
+let maxPercent = 100;
+
+function spawnObstacle() {
+    // Спавним шип за правым краем экрана
+    obstacles.push({
+        x: canvas.width + 50,
+        y: floorY,
+        width: 40,
+        height: 40
+    });
+}
+
+function resetGame() {
+    player.y = floorY - player.size;
+    player.vy = 0;
+    player.rotation = 0;
+    player.isGrounded = true;
+    obstacles = [];
+    score = 0;
+    gameSpeed = 5;
+    gameOver = false;
+    document.getElementById('percent').textContent = '0';
+}
+
+function jump() {
+    if (player.isGrounded && !gameOver) {
+        player.vy = player.jumpStrength;
+        player.isGrounded = false;
+    }
+    if (gameOver) {
+        resetGame();
+    }
+}
+
+function update() {
+    if (gameOver) return;
+
+    // Рост процентов (прогресс)
+    score += 0.1;
+    let currentPercent = Math.min(Math.floor(score), maxPercent);
+    document.getElementById('percent').textContent = currentPercent;
+
+    if (currentPercent >= 100) {
+        gameOver = true;
+    }
+
+    // Физика прыжка и гравитации
+    player.vy += player.gravity;
+    player.y += player.vy;
+
+    // Приземление на пол
+    if (player.y >= floorY - player.size) {
+        player.y = floorY - player.size;
+        player.vy = 0;
+        player.isGrounded = true;
+        // Округляем вращение до ближайших 90 градусов при приземлении
+        player.rotation = Math.round(player.rotation / 90) * 90;
+    }
+
+    // Вращение кубика в воздухе
+    if (!player.isGrounded) {
+        player.rotation += 5; 
+    }
+
+    // Движение препятствий
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+        const obs = obstacles[i];
+        obs.x -= gameSpeed;
+
+        // Хитбокс кубика (упрощенный для честности)
+        const pLeft = player.x + 5;
+        const pRight = player.x + player.size - 5;
+        const pTop = player.y + 5;
+        const pBottom = player.y + player.size;
+
+        // Координаты треугольного шипа
+        if (obs.x < pRight && obs.x + obs.width > pLeft && floorY < pBottom && floorY - obs.height > pTop) {
+            gameOver = true; // Бум! Столкновение
+        }
+
+        // Удаление улетевших шипов
+        if (obs.x + obs.width < 0) {
+            obstacles.splice(i, 1);
+        }
+    }
+
+    // Плавное ускорение игры
+    gameSpeed += 0.001;
+
+    // Генерация шипов случайными интервалами
+    if (Math.random() < 0.015 && (obstacles.length === 0 || obstacles[obstacles.length - 1].x < canvas.width - 250)) {
+        spawnObstacle();
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Задний фон (Сетки-линии в стиле GD)
+    ctx.strokeStyle = '#002f5f';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < canvas.width; i += 40) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, floorY); ctx.stroke();
+    }
+
+    // Пол
+    ctx.fillStyle = '#001122';
+    ctx.fillRect(0, floorY, canvas.width, canvas.height - floorY);
+    ctx.strokeStyle = '#00aaff';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(canvas.width, floorY); ctx.stroke();
+
+    // Рисуем шипы (препятствия)
+    ctx.fillStyle = '#ff3333';
+    for (const obs of obstacles) {
+        ctx.beginPath();
+        ctx.moveTo(obs.x, obs.y); // Левый нижний угол
+        ctx.lineTo(obs.x + obs.width / 2, obs.y - obs.height); // Вершина
+        ctx.lineTo(obs.x + obs.width, obs.y); // Правый нижний угол
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    // Рисуем Игрока (Кубик с лицом)
+    ctx.save();
+    ctx.translate(player.x + player.size / 2, player.y + player.size / 2);
+    ctx.rotate(player.rotation * Math.PI / 180);
+
+    // Тело кубика
+    ctx.fillStyle = '#00ffcc';
+    ctx.fillRect(-player.size / 2, -player.size / 2, player.size, player.size);
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(-player.size / 2, -player.size / 2, player.size, player.size);
+
+    // Глаза
+    ctx.fillStyle = '#000';
+    ctx.fillRect(-12, -12, 8, 10);
+    ctx.fillRect(4, -12, 8, 10);
+    // Рот (фирменная улыбка GD)
+    ctx.fillRect(-10, 4, 20, 4);
+
+    ctx.restore();
+
+    // Экран проигрыша / Победы
+    if (gameOver) {
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.font = 'bold 36px Arial';
+        ctx.textAlign = 'center';
+        
+        if (Math.floor(score) >= maxPercent) {
+            ctx.fillStyle = '#00ffcc';
+            ctx.fillText('🏆 УРОВЕНЬ ПРОЙДЕН!', canvas.width / 2, canvas.height / 2 - 10);
+        } else {
+            ctx.fillStyle = '#ff3333';
+            ctx.fillText('💥 КРАШ!', canvas.width / 2, canvas.height / 2 - 10);
+        }
+        ctx.font = '18px Arial';
+        ctx.fillStyle = '#fff';
+        ctx.fillText('Нажми на экран или Пробел для рестарта', canvas.width / 2, canvas.height / 2 + 30);
+    }
+}
+
+// ======== УПРАВЛЕНИЕ ========
+// Нажатие на экран (Мобилки и мышка)
+window.addEventListener('touchstart', (e) => { e.preventDefault(); jump(); }, { passive: false });
+window.addEventListener('mousedown', (e) => { if(e.button === 0) jump(); });
+
+// Кнопки клавиатуры (ПК)
+window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+        jump();
+    }
+});
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+gameLoop();
+</script>
+</body>
+</html>
